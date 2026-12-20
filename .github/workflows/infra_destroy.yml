@@ -1,0 +1,190 @@
+name: Destroy EKS Terraform Infrastructure
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type DESTROY to delete AWS infrastructure'
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  CLUSTER_NAME: chandra
+  TF_VERSION: "1.17.3"
+  TF_WORKING_DIR: EKS-Terraform
+
+  TF_VAR_google_client_id: ${{ secrets.GOOGLE_CLIENT_ID }}
+  TF_VAR_google_client_secret: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+  TF_VAR_google_callback_url: ${{ secrets.GOOGLE_CALLBACK_URL }}
+
+  TF_VAR_code_github_client_id: ${{ secrets.CODE_GITHUB_CLIENT_ID }}
+  TF_VAR_code_github_client_secret: ${{ secrets.CODE_GITHUB_CLIENT_SECRET }}
+  TF_VAR_code_github_callback_url: ${{ secrets.CODE_GITHUB_CALLBACK_URL }}
+
+  TF_VAR_mongodb_string: ${{ secrets.MONGODB_STRING }}
+  TF_VAR_jwt_secret: ${{ secrets.JWT_SECRET }}
+
+  TF_VAR_cloud_name: ${{ secrets.CLOUD_NAME }}
+  TF_VAR_cloudinary_client_key: ${{ secrets.CLOUDINARY_CLIENT_KEY }}
+  TF_VAR_cloudinary_api_secret: ${{ secrets.CLOUDINARY_API_SECRET }}
+
+  TF_VAR_email: ${{ secrets.EMAIL }}
+  TF_VAR_brevo_api_key: ${{ secrets.BREVO_API_KEY }}
+  TF_VAR_frontend_public_ip: ${{ secrets.FRONTEND_PUBLIC_IP }}
+
+jobs:
+  destroy:
+    name: Destroy AWS Infrastructure
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+
+      # 1. CHECKOUT REPOSITORY
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # 2. CONFIRM DESTROY REQUEST
+      - name: Confirm Destroy
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          if [ "$CONFIRMATION" != "DESTROY" ]; then
+            echo "ERROR: You must type DESTROY to continue."
+            exit 1
+          fi
+
+          echo "Destroy confirmation accepted."
+
+      # 3. INSTALL TERRAFORM
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      # 4. CONFIGURE AWS CREDENTIALS
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # 5. VERIFY AWS IDENTITY
+      - name: Verify AWS Identity
+        run: |
+          aws sts get-caller-identity
+
+      # 6. GENERATE EXISTING S3 BUCKET NAME
+      - name: Generate S3 Bucket Name
+        shell: bash
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity \
+            --query Account --output text)
+
+          REPO_NAME="${GITHUB_REPOSITORY##*/}"
+
+          REPO_NAME=$(echo "$REPO_NAME" \
+            | tr '[:upper:]' '[:lower:]' \
+            | tr -cd 'a-z0-9-')
+
+          REPO_NAME="${REPO_NAME:0:20}"
+
+          BUCKET_NAME="tfstate-${ACCOUNT_ID}-${AWS_REGION}-${REPO_NAME}"
+
+          echo "TF_STATE_BUCKET=$BUCKET_NAME" >> "$GITHUB_ENV"
+
+          echo "Using Terraform state bucket: $BUCKET_NAME"
+
+      # 7. VERIFY EXISTING STATE BUCKET
+      - name: Verify Terraform State Bucket
+        run: |
+          aws s3api head-bucket \
+            --bucket "$TF_STATE_BUCKET"
+
+          echo "Existing Terraform state bucket verified."
+
+      # 8. TERRAFORM INIT
+      - name: Terraform Init
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          terraform init \
+            -input=false \
+            -reconfigure \
+            -backend-config="bucket=$TF_STATE_BUCKET" \
+            -backend-config="key=eks/terraform.tfstate" \
+            -backend-config="region=$AWS_REGION" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+
+      # 9. TERRAFORM VALIDATE
+      - name: Terraform Validate
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          terraform validate
+
+      # 10. TERRAFORM DESTROY PLAN
+      - name: Terraform Destroy Plan
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          terraform plan \
+            -destroy \
+            -input=false \
+            -lock-timeout=5m \
+            -out=destroy.tfplan
+
+      # 11. TERRAFORM DESTROY APPLY
+      - name: Terraform Destroy Apply
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: |
+          terraform apply \
+            -input=false \
+            -lock-timeout=5m \
+            -auto-approve \
+            destroy.tfplan
+
+      # 12. VERIFY EKS DELETION
+      - name: Verify EKS Cluster Deletion
+        shell: bash
+        run: |
+          echo "Checking EKS cluster deletion..."
+
+          if aws eks describe-cluster \
+            --name "$CLUSTER_NAME" \
+            --region "$AWS_REGION" >/dev/null 2>&1; then
+
+            echo "ERROR: EKS cluster still exists."
+            exit 1
+
+          else
+            echo "EKS cluster is no longer available."
+          fi
+
+      # 13. VERIFY TERRAFORM STATE BUCKET PRESERVED
+      - name: Verify Terraform State Bucket
+        run: |
+          aws s3api head-bucket \
+            --bucket "$TF_STATE_BUCKET"
+
+          echo "Terraform state bucket preserved."
+
+      # 14. FINAL STATUS
+      - name: Final Destroy Status
+        run: |
+          echo "=================================="
+          echo "TERRAFORM DESTROY COMPLETED"
+          echo "=================================="
+
+          echo "AWS Region: $AWS_REGION"
+          echo "EKS Cluster: $CLUSTER_NAME"
+          echo "Terraform State Bucket: $TF_STATE_BUCKET"
+
+          echo "=================================="
+          echo "AWS INFRASTRUCTURE DESTROYED"
+          echo "TERRAFORM STATE BUCKET PRESERVED"
+          echo "=================================="
