@@ -458,12 +458,6 @@ resource "aws_eks_node_group" "node_group" {
   node_group_name = "eks-ubuntu-node-group"
   node_role_arn   = aws_iam_role.worker_role.arn
 
-  # Enable Spot Instances
-  capacity_type = "SPOT"
-
-  # Multiple instance types for Spot availability
-  instance_types = ["c7i-flex.large"]
-
   subnet_ids = [
     aws_subnet.private1.id,
     aws_subnet.private2.id
@@ -476,7 +470,7 @@ resource "aws_eks_node_group" "node_group" {
 
   scaling_config {
     desired_size = 2
-    max_size     = 5
+    max_size     = 6
     min_size     = 1
   }
 
@@ -490,7 +484,7 @@ resource "aws_eks_node_group" "node_group" {
     Name        = "eks-node"
     Environment = "dev"
     Project     = "eks-project"
-    Owner       = "yamunak"
+    Owner       = "chandraops"
   }
 }
 
