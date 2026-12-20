@@ -4,7 +4,7 @@
 ############################
 
 variable "cluster_version" {
-  default = "1.35"
+  default = "1.36"
 }
 
 variable "aws_region" {
@@ -377,7 +377,7 @@ resource "aws_eks_cluster" "eks" {
 
 data "aws_ami" "ubuntu_eks" {
   most_recent = true
-  owners      = ["099720109477"]
+  owners      = ["749771281095"]
 
   filter {
     name = "name"
@@ -401,18 +401,19 @@ data "aws_ami" "ubuntu_eks" {
 # EKS WORKER LAUNCH TEMPLATE
 ###########################################################
 
+
 resource "aws_launch_template" "eks_node_template" {
 
   name = "chandra-eks-ubuntu-template"
 
   image_id      = data.aws_ami.ubuntu_eks.id
-  instance_type = "t3.medium"
+  instance_type = "c7i-flex.large"
 
   block_device_mappings {
     device_name = "/dev/sda1"
 
     ebs {
-      volume_size           = 50
+      volume_size           = 30
       volume_type           = "gp3"
       encrypted             = true
       delete_on_termination = true
@@ -432,14 +433,14 @@ EOF
     resource_type = "instance"
 
     tags = {
-      Name        = "chandra-ubuntu-worker"
+      Name        = "ubuntu-worker"
       Environment = "dev"
       Project     = "eks-project"
     }
   }
 
   tags = {
-    Name = "chandra-eks-ubuntu-template"
+    Name = "eks-ubuntu-template"
   }
 }
 
@@ -447,11 +448,26 @@ EOF
 # EKS NODE GROUP
 ###########################################################
 
+###########################################################
+# EKS SPOT NODE GROUP
+###########################################################
+
 resource "aws_eks_node_group" "node_group" {
 
   cluster_name    = aws_eks_cluster.eks.name
   node_group_name = "eks-ubuntu-node-group"
   node_role_arn   = aws_iam_role.worker_role.arn
+
+  # Enable Spot Instances
+  capacity_type = "SPOT"
+
+  # Multiple instance types for Spot availability
+  instance_types = [
+    "c7i-flex.large",
+    "c6i.large",
+    "m7i-flex.large",
+    "m6i.large"
+  ]
 
   subnet_ids = [
     aws_subnet.private1.id,
@@ -465,7 +481,7 @@ resource "aws_eks_node_group" "node_group" {
 
   scaling_config {
     desired_size = 2
-    max_size     = 6
+    max_size     = 5
     min_size     = 1
   }
 
@@ -479,10 +495,9 @@ resource "aws_eks_node_group" "node_group" {
     Name        = "eks-node"
     Environment = "dev"
     Project     = "eks-project"
-    Owner       = "chandraops"
+    Owner       = "yamunak"
   }
 }
-
 
 ###########################################################
 # EKS ADDON - VPC CNI

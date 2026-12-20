@@ -16,7 +16,7 @@ resource "aws_launch_template" "eks_admin_lt" {
 
   image_id = data.aws_ssm_parameter.ubuntu_ami.value
 
-  instance_type = "t3.medium"
+  instance_type = "c7i-flex.large"
 
   vpc_security_group_ids = [
     aws_security_group.allow_all.id
@@ -30,7 +30,7 @@ resource "aws_launch_template" "eks_admin_lt" {
     device_name = "/dev/sda1"
 
     ebs {
-      volume_size           = 50
+      volume_size           = 30
       volume_type           = "gp3"
       encrypted             = true
       delete_on_termination = true
