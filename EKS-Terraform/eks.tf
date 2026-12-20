@@ -462,7 +462,7 @@ resource "aws_eks_node_group" "node_group" {
   capacity_type = "SPOT"
 
   # Multiple instance types for Spot availability
-  instance_types = "c7i-flex.large"
+  instance_types = ["c7i-flex.large"]
 
   subnet_ids = [
     aws_subnet.private1.id,
